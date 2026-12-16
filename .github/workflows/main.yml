@@ -1,44 +1,62 @@
 
-name: Build SoulHunter
+name: Build SoulHunter 3.3.0
 
 on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Compile SoulHunter
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Set up Java 25
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '25'
 
       - name: Find Maven project
-        id: project
-        shell: bash
+        id: locate
         run: |
-          POM=$(find . -name pom.xml -not -path '*/target/*' -print -quit)
+          POM=$(find . -type f -name pom.xml -not -path './.git/*' | head -n 1)
+
           if [ -z "$POM" ]; then
-            echo "ERROR: Cannot find pom.xml"
-            echo "Repository files:"
-            find . -maxdepth 4 -type f | head -200
+            echo "ERROR: No pom.xml found!"
+            find . -maxdepth 4 -type d
             exit 1
           fi
+
           echo "Found Maven project: $POM"
           echo "pom=$POM" >> "$GITHUB_OUTPUT"
 
-      - name: Build SoulHunter
-        run: mvn -B clean package -f "${{ steps.project.outputs.pom }}"
+      - name: Build with Maven
+        id: build
+        run: |
+          mvn -B -f "${{ steps.locate.outputs.pom }}" clean package
 
-      - name: Upload plugin JAR
+          PROJECT_DIR=$(dirname "${{ steps.locate.outputs.pom }}")
+          JAR=$(find "$PROJECT_DIR/target" -maxdepth 1 -type f -name '*.jar' ! -name '*sources*' ! -name '*javadoc*' | head -n 1)
+
+          if [ -z "$JAR" ]; then
+            echo "ERROR: No compiled JAR found!"
+            exit 1
+          fi
+
+          echo "jar=$JAR" >> "$GITHUB_OUTPUT"
+          echo "Build successful: $JAR"
+
+      - name: Upload compiled plugin
         uses: actions/upload-artifact@v4
         with:
-          name: SoulHunter-jar
-          path: "**/target/*.jar"
+          name: SoulHunter-3.3.0
+          path: ${{ steps.build.outputs.jar }}
           if-no-files-found: error
+          retention-days: 30
